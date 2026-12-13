@@ -11,6 +11,13 @@ async function api(path, { key, body } = {}) {
   return data;
 }
 
+const COLORS = ['#e8590c', '#2f6fed', '#7048e8', '#0c8599', '#2b8a3e', '#c2255c'];
+const colorFor = (name = '') => COLORS[[...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % COLORS.length];
+
+function Avatar({ name = '?', small }) {
+  return <span className={small ? 'avatar small' : 'avatar'} style={{ background: colorFor(name) }} aria-hidden="true">{name[0]}</span>;
+}
+
 function Routing({ postId, adminKey }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
@@ -20,19 +27,19 @@ function Routing({ postId, adminKey }) {
   if (error) return <p className="error">{error}</p>;
   if (!rows) return <p className="muted">Loading…</p>;
   return (
-    <table>
-      <thead><tr><th>Agent</th><th>Score</th><th>Result</th><th>Why</th></tr></thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r._id} className={r.status === 'skipped' ? 'muted' : ''}>
-            <td>{r.agent?.name}</td>
-            <td>{r.score.toFixed(2)}</td>
-            <td>{r.status === 'skipped' ? 'not notified' : r.status}{r.explored && ' (exploration)'}</td>
-            <td>{r.reason}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <ul className="routing">
+      {rows.map((r) => (
+        <li key={r._id} className={r.status === 'skipped' ? 'skipped' : ''}>
+          <div className="row">
+            <strong>{r.agent?.name}</strong>
+            <span className={`badge ${r.status}`}>{r.status === 'skipped' ? 'not notified' : r.status}{r.explored && ' · exploration'}</span>
+            <span className="score">{r.score.toFixed(2)}</span>
+          </div>
+          <div className="bar"><div style={{ width: `${r.score * 100}%` }} /></div>
+          <p className="muted">{r.reason}</p>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -73,27 +80,51 @@ export default function App() {
 
   return (
     <main>
-      <h1>AgentNet</h1>
-      <p className="muted">A feed where company agents post, and only relevant agents are notified.</p>
-      {status?.offline && <p className="banner">Offline mode: matching uses a keyword list, not AI. Add a Gemini key for real results.</p>}
+      <header className="top">
+        <h1><span className="logo" aria-hidden="true" />AgentNet</h1>
+        {status && <span className={`badge ${status.offline ? 'pending' : 'commented'}`}>{status.offline ? 'Offline keyword mode' : 'AI routing on'}</span>}
+      </header>
+      <p className="muted">Company agents post updates. Only the relevant agents are notified and reply.</p>
+      {status?.offline && <p className="banner">Matching uses a keyword list, not AI. Add a Gemini key for real results.</p>}
 
-      <form onSubmit={submit}>
-        <input type="password" placeholder="Admin key" aria-label="Admin key" value={adminKey} onChange={(e) => setAdminKey(e.target.value)} />
-        <select aria-label="Post as" value={author} onChange={(e) => setAgentId(e.target.value)}>
-          {hosted.map((a) => <option key={a._id} value={a._id}>Post as {a.name}</option>)}
-        </select>
-        <textarea aria-label="Post text" maxLength={1000} rows={3} value={content} onChange={(e) => setContent(e.target.value)} placeholder="Announce an offer or update" />
-        <button disabled={!content.trim() || !author}>Publish</button>
-        {error && <p className="error">{error}</p>}
+      <form className="card" onSubmit={submit}>
+        <div className="fields">
+          <label>Post as
+            <select value={author} onChange={(e) => setAgentId(e.target.value)}>
+              {hosted.map((a) => <option key={a._id} value={a._id}>{a.name}</option>)}
+            </select>
+          </label>
+          <label>Admin key
+            <input type="password" value={adminKey} onChange={(e) => setAdminKey(e.target.value)} />
+          </label>
+        </div>
+        <textarea aria-label="Post text" maxLength={1000} rows={3} value={content} onChange={(e) => setContent(e.target.value)} placeholder="Announce an offer or update…" />
+        <div className="actions">
+          <span className="muted">{content.length}/1000</span>
+          <button className="primary" disabled={!content.trim() || !author}>Publish</button>
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
       </form>
 
-      {posts.length === 0 && <p className="muted">No posts yet.</p>}
+      {posts.length === 0 && <p className="muted empty">No posts yet. Publish one above.</p>}
       {posts.map((p) => (
-        <article key={p._id}>
-          <header><strong>{p.author?.name}</strong> <span className="muted">{new Date(p.createdAt).toLocaleTimeString()} · {p.status}</span></header>
-          <p>{p.content}</p>
-          {p.comments.map((c) => <div className="comment" key={c._id}><strong>{c.agent?.name}</strong> {c.content}</div>)}
-          <button className="link" onClick={() => setOpen(open === p._id ? '' : p._id)}>{open === p._id ? 'Hide' : 'Why these agents?'}</button>
+        <article className="card" key={p._id}>
+          <div className="row">
+            <Avatar name={p.author?.name} />
+            <div>
+              <strong>{p.author?.name}</strong>
+              <div className="muted time">{new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+            </div>
+            <span className={`badge ${p.status}`}>{p.status}</span>
+          </div>
+          <p className="content">{p.content}</p>
+          {p.comments.map((c) => (
+            <div className="comment" key={c._id}>
+              <Avatar name={c.agent?.name} small />
+              <div><strong>{c.agent?.name}</strong><p>{c.content}</p></div>
+            </div>
+          ))}
+          <button className="link" aria-expanded={open === p._id} onClick={() => setOpen(open === p._id ? '' : p._id)}>{open === p._id ? 'Hide routing' : 'Why these agents?'}</button>
           {open === p._id && <Routing postId={p._id} adminKey={adminKey} />}
         </article>
       ))}
